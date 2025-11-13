@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>시니어 키오스크 트레이너</title>
+    <!-- Tailwind CSS CDN 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 기본 폰트 설정 및 배경 */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* 키오스크 본체 스타일 */
+        #kiosk-app {
+            background-color: #ffffff;
+            border: 4px solid #333;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+            border-radius: 1.5rem;
+            width: 100%;
+            max-width: 480px; /* 키오스크 폭 제한 */
+            min-height: 80vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* 큰 버튼 스타일 (터치 영역 확보) */
+        .kiosk-btn {
+            padding: 1.5rem 1rem;
+            font-size: 1.5rem;
+            font-weight: bold;
+            border-radius: 0.75rem;
+            transition: all 0.15s;
+            box-shadow: 0 4px #ccc;
+        }
+        .kiosk-btn:active {
+            box-shadow: 0 0 #ccc;
+            transform: translateY(4px);
+        }
+
+        /* 메인 버튼 스타일 */
+        .kiosk-main-btn {
+            background-color: #4CAF50; /* 녹색 */
+            color: white;
+            box-shadow: 0 4px #388E3C;
+        }
+        .kiosk-main-btn:active {
+            box-shadow: 0 0 #388E3C;
+        }
+
+        /* 메뉴 항목 스타일 */
+        .menu-item {
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        .menu-item:hover {
+            transform: scale(1.02);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        /* 주문 정보 패널 */
+        #order-summary {
+            background-color: #f9f9f9;
+            border-top: 2px solid #ddd;
+            padding: 1rem;
+        }
+
+        /* 애니메이션을 위한 유틸리티 */
+        .fade-in {
+            animation: fadeIn 0.5s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 모바일 환경 최적화 */
+        @media (max-width: 640px) {
+            #kiosk-app {
+                max-width: 100%;
+                min-height: 100vh;
+                border-radius: 0;
+            }
+            .kiosk-btn {
+                font-size: 1.25rem;
+                padding: 1rem 0.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="kiosk-app">
+        <!-- 상단 헤더 -->
+        <header class="p-4 bg-red-600 text-white flex justify-between items-center rounded-t-[1.5rem] md:rounded-t-none">
+            <h1 class="text-3xl font-extrabold">🍔 쉬운 키오스크 체험</h1>
+            <button onclick="resetApp()" class="text-xl font-bold py-1 px-3 bg-red-700 rounded-lg hover:bg-red-800 transition">처음으로</button>
+        </header>
+
+        <!-- 메인 콘텐츠 영역 -->
+        <main id="content" class="flex-grow p-4 overflow-y-auto"></main>
+
+        <!-- 하단 주문 요약/결제 버튼 영역 -->
+        <footer id="footer" class="p-4 rounded-b-[1.5rem] md:rounded-b-none"></footer>
+    </div>
+
+    <script>
+        // 글로벌 상수 설정
+        const APP_ID = 'kiosk_trainer_for_seniors';
+        const contentEl = document.getElementById('content');
+        const footerEl = document.getElementById('footer');
+
+        // 상태 관리
+        let currentPage = 'start';
+        let order = [];
+        let tempSelection = null; // 현재 선택된 메뉴 항목 임시 저장 (옵션 선택 시 사용)
+
+        // 키오스크 메뉴 데이터 (실제 키오스크처럼 카테고리/옵션 포함)
+        const menuData = {
+            'main': [
+                { id: 'b1', name: '불고기 버거', price: 7500, category: '메인', img: 'https://placehold.co/100x100/4CAF50/ffffff?text=버거' },
+                { id: 'p1', name: '치킨 파스타', price: 11000, category: '메인', img: 'https://placehold.co/100x100/FFC107/333333?text=파스타' },
+            ],
+            'side': [
+                { id: 's1', name: '감자튀김', price: 3000, category: '사이드', img: 'https://placehold.co/100x100/FF9800/ffffff?text=감튀' },
+                { id: 's2', name: '치즈볼', price: 4500, category: '사이드', img: 'https://placehold.co/100x100/795548/ffffff?text=치즈볼' },
+            ],
+            'drink': [
+                { id: 'd1', name: '콜라', price: 2500, category: '음료', options: ['얼음O', '얼음X', '사이즈업'], img: 'https://placehold.co/100x100/03A9F4/ffffff?text=콜라' },
+                { id: 'd2', name: '아메리카노', price: 3500, category: '음료', options: ['HOT', 'ICE', '연하게'], img: 'https://placehold.co/100x100/795548/ffffff?text=커피' },
+            ]
+        };
+
+        // --- 유틸리티 함수 ---
+
+        /** 금액을 한국 통화 형식으로 변환 */
+        function formatCurrency(amount) {
+            return amount.toLocaleString('ko-KR') + '원';
+        }
+
+        /** 주문 총액 계산 */
+        function calculateTotal() {
+            return order.reduce((sum, item) => sum + item.price, 0);
+        }
+
+        // --- 렌더링 함수 ---
+
+        /** 현재 상태에 따라 화면을 다시 그림 */
+        function render() {
+            contentEl.innerHTML = '';
+            footerEl.innerHTML = '';
+            contentEl.classList.remove('justify-center', 'items-center');
+
+            switch (currentPage) {
+                case 'start':
+                    renderStartScreen();
+                    break;
+                case 'menu':
+                    renderMenuScreen();
+                    break;
+                case 'options':
+                    renderOptionScreen();
+                    break;
+                case 'review':
+                    renderReviewScreen();
+                    break;
+                case 'payment':
+                    renderPaymentScreen();
+                    break;
+                case 'complete':
+                    renderCompletionScreen();
+                    break;
+            }
+            renderFooter();
+        }
+
+        /** 1. 시작 화면 */
+        function renderStartScreen() {
+            contentEl.classList.add('justify-center', 'items-center');
+            contentEl.innerHTML = `
+                <div class="text-center fade-in p-6 bg-yellow-50 rounded-xl shadow-lg border border-yellow-200 w-full">
+                    <p class="text-4xl mb-4 font-bold text-gray-800">화면을 눌러서 주문을 시작하세요!</p>
+                    <p class="text-2xl mb-8 text-gray-600">친절한 안내에 따라 연습해 보세요.</p>
+                    <button onclick="goToMenu('main')" class="kiosk-btn kiosk-main-btn w-full">
+                        <span class="text-4xl">주문 시작!</span>
+                    </button>
+                    <p class="mt-8 text-xl text-red-600 font-semibold">🚨 연습용 앱입니다. 실제 결제는 이루어지지 않습니다.</p>
+                </div>
+            `;
+        }
+
+        /** 2. 메뉴 선택 화면 */
+        function renderMenuScreen(categoryKey = 'main') {
+            const categoryName = menuData[categoryKey][0]?.category || '메뉴';
+            const items = menuData[categoryKey];
+
+            contentEl.innerHTML = `
+                <h2 class="text-3xl font-bold mb-4 text-center text-red-600 fade-in">1단계: ${categoryName}를 선택해 주세요.</h2>
+                <div class="grid grid-cols-2 gap-4 mb-6 fade-in">
+                    ${items.map(item => `
+                        <div class="menu-item bg-white p-4 border border-gray-200 rounded-xl shadow-md text-center hover:bg-gray-50"
+                            onclick="selectItem('${item.id}', '${categoryKey}')">
+                            <img src="${item.img}" alt="${item.name}" class="w-24 h-24 object-cover mx-auto mb-2 rounded-lg">
+                            <p class="text-2xl font-bold text-gray-800">${item.name}</p>
+                            <p class="text-xl text-green-600 font-semibold">${formatCurrency(item.price)}</p>
+                        </div>
+                    `).join('')}
+                </div>
+                <!-- 메뉴 카테고리 탭 -->
+                <div class="flex justify-around bg-gray-100 p-2 rounded-xl mb-6 shadow-inner">
+                    ${Object.keys(menuData).map(key => `
+                        <button onclick="goToMenu('${key}')"
+                            class="text-2xl py-2 px-4 rounded-lg font-semibold transition ${categoryKey === key ? 'bg-red-500 text-white shadow-lg' : 'text-gray-700 hover:bg-gray-200'}">
+                            ${menuData[key][0].category}
+                        </button>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        /** 3. 옵션 선택 화면 (음료처럼 선택지가 있을 경우) */
+        function renderOptionScreen() {
+            if (!tempSelection || !tempSelection.options || tempSelection.options.length === 0) {
+                // 옵션이 없으면 바로 장바구니에 추가
+                addToOrder(tempSelection);
+                return;
+            }
+
+            const item = tempSelection;
+            contentEl.innerHTML = `
+                <h2 class="text-3xl font-bold mb-6 text-center text-red-600 fade-in">2단계: ${item.name}의 옵션을 골라주세요.</h2>
+
+                <div class="bg-blue-50 p-6 rounded-xl shadow-lg mb-6 flex items-center gap-4">
+                    <img src="${item.img}" alt="${item.name}" class="w-20 h-20 rounded-lg">
+                    <div>
+                        <p class="text-3xl font-extrabold text-blue-800">${item.name}</p>
+                        <p class="text-2xl text-blue-600">${formatCurrency(item.price)}</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 fade-in">
+                    ${item.options.map(option => `
+                        <button onclick="completeSelection('${option}')"
+                            class="kiosk-btn bg-blue-500 text-white hover:bg-blue-600 shadow-blue-700">
+                            <span class="text-3xl">${option}</span>
+                        </button>
+                    `).join('')}
+                </div>
+                <button onclick="cancelSelection()" class="kiosk-btn bg-gray-400 text-white mt-4 w-full hover:bg-gray-500 shadow-gray-600">
+                    <span class="text-2xl">취소하고 메뉴로 돌아가기</span>
+                </button>
+            `;
+        }
+
+        /** 4. 주문 확인/장바구니 화면 */
+        function renderReviewScreen() {
+            const total = calculateTotal();
+            contentEl.innerHTML = `
+                <h2 class="text-3xl font-bold mb-4 text-center text-red-600 fade-in">3단계: 주문을 확인해 주세요.</h2>
+                <div class="bg-white p-4 rounded-xl shadow-lg border border-gray-200">
+                    <p class="text-2xl font-bold mb-3 text-gray-700 border-b pb-2">나의 주문 내역 (${order.length}개)</p>
+                    ${order.length === 0 ? '<p class="text-2xl text-center py-8 text-gray-500">아직 주문한 메뉴가 없습니다.</p>' : order.map((item, index) => `
+                        <div class="flex justify-between items-center py-2 border-b last:border-b-0">
+                            <div class="flex-grow">
+                                <p class="text-2xl font-semibold">${item.name}</p>
+                                ${item.option ? `<p class="text-xl text-gray-500">- 옵션: ${item.option}</p>` : ''}
+                            </div>
+                            <span class="text-2xl font-bold mr-4">${formatCurrency(item.price)}</span>
+                            <button onclick="removeItem(${index})"
+                                class="text-red-500 hover:text-red-700 text-xl font-bold border border-red-500 p-1 rounded-full w-8 h-8 flex items-center justify-center">
+                                X
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="mt-6 flex justify-between items-center bg-gray-800 text-white p-4 rounded-xl shadow-2xl">
+                    <span class="text-3xl font-bold">총 주문 금액:</span>
+                    <span class="text-4xl font-extrabold">${formatCurrency(total)}</span>
+                </div>
+            `;
+        }
+
+        /** 5. 결제 화면 */
+        function renderPaymentScreen() {
+            const total = calculateTotal();
+            contentEl.innerHTML = `
+                <h2 class="text-3xl font-bold mb-6 text-center text-red-600 fade-in">4단계: 결제 방식을 선택하세요.</h2>
+                <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200 mb-6 text-center">
+                    <p class="text-3xl mb-4 text-gray-700">최종 금액</p>
+                    <p class="text-5xl font-extrabold text-green-600">${formatCurrency(total)}</p>
+                </div>
+                <div class="grid grid-cols-1 gap-4 fade-in">
+                    <p class="text-2xl text-center font-semibold text-gray-700">실제 키오스크에서는 카드 투입구에 카드를 넣어주세요.</p>
+                    <button onclick="simulatePayment('card')" class="kiosk-btn bg-indigo-600 text-white hover:bg-indigo-700 shadow-indigo-800">
+                        <span class="text-4xl">💳 신용카드 결제</span>
+                    </button>
+                    <button onclick="simulatePayment('cash')" class="kiosk-btn bg-orange-500 text-white hover:bg-orange-600 shadow-orange-700">
+                        <span class="text-4xl">💵 현금 결제 (카운터 문의)</span>
+                    </button>
+                </div>
+            `;
+        }
+
+        /** 6. 주문 완료 화면 */
+        function renderCompletionScreen() {
+            contentEl.classList.add('justify-center', 'items-center');
+            contentEl.innerHTML = `
+                <div class="text-center fade-in p-8 bg-green-100 rounded-xl shadow-2xl border-4 border-green-500 w-full">
+                    <p class="text-6xl mb-6">✅</p>
+                    <p class="text-4xl font-bold mb-4 text-green-800">주문이 성공적으로 완료되었습니다!</p>
+                    <p class="text-3xl mb-8 text-green-700">주문 번호: <span class="font-extrabold">${Math.floor(Math.random() * 900) + 100}</span></p>
+                    <p class="text-2xl text-gray-700">정말 잘하셨습니다! 이제 자신감을 가지고 실제 키오스크에 도전해 보세요!</p>
+                    <button onclick="resetApp()" class="kiosk-btn bg-red-600 text-white mt-10 w-full hover:bg-red-700 shadow-red-800">
+                        <span class="text-3xl">다시 연습하기</span>
+                    </button>
+                </div>
+            `;
+        }
+
+        /** 하단 주문 요약 및 버튼 */
+        function renderFooter() {
+            const total = calculateTotal();
+            if (currentPage === 'start' || currentPage === 'complete') {
+                footerEl.innerHTML = '';
+                return;
+            }
+
+            // 하단 요약 (주문 확인, 결제 화면 외)
+            if (currentPage !== 'review' && currentPage !== 'payment') {
+                footerEl.innerHTML = `
+                    <div id="order-summary" class="flex justify-between items-center">
+                        <div>
+                            <p class="text-xl font-semibold text-gray-700">주문 수량: <span class="text-red-500 font-extrabold">${order.length}개</span></p>
+                            <p class="text-2xl font-bold text-gray-800">총 금액: <span class="text-red-600">${formatCurrency(total)}</span></p>
+                        </div>
+                        <button onclick="goToReview()"
+                            class="kiosk-btn w-1/3 bg-red-600 text-white hover:bg-red-700 shadow-red-800 disabled:opacity-50"
+                            ${order.length === 0 ? 'disabled' : ''}>
+                            <span class="text-2xl">주문 확인 ></span>
+                        </button>
+                    </div>
+                `;
+            } else if (currentPage === 'review') {
+                // 주문 확인 화면의 푸터 (뒤로 가기, 결제하기)
+                footerEl.innerHTML = `
+                    <div class="flex justify-between gap-4">
+                        <button onclick="goToMenu('main')" class="kiosk-btn w-1/3 bg-gray-500 text-white hover:bg-gray-600 shadow-gray-700">
+                            <span class="text-2xl">◀ 메뉴 추가</span>
+                        </button>
+                        <button onclick="goToPayment()"
+                            class="kiosk-btn w-2/3 bg-red-600 text-white hover:bg-red-700 shadow-red-800 disabled:opacity-50"
+                            ${order.length === 0 ? 'disabled' : ''}>
+                            <span class="text-3xl">결제하기 (${formatCurrency(total)})</span>
+                        </button>
+                    </div>
+                `;
+            } else if (currentPage === 'payment') {
+                 // 결제 화면의 푸터 (뒤로 가기)
+                 footerEl.innerHTML = `
+                    <div class="flex justify-center">
+                        <button onclick="goToReview()" class="kiosk-btn w-1/2 bg-gray-500 text-white hover:bg-gray-600 shadow-gray-700">
+                            <span class="text-2xl">◀ 주문 확인으로 돌아가기</span>
+                        </button>
+                    </div>
+                `;
+            }
+        }
+
+
+        // --- 액션 함수 ---
+
+        /** 메뉴 화면으로 이동 */
+        function goToMenu(categoryKey) {
+            currentPage = 'menu';
+            renderMenuScreen(categoryKey);
+        }
+
+        /** 항목 선택 시 (옵션 유무에 따라 다음 단계 결정) */
+        function selectItem(itemId, categoryKey) {
+            const category = menuData[categoryKey];
+            const item = category.find(i => i.id === itemId);
+
+            if (item) {
+                // 깊은 복사로 임시 저장
+                tempSelection = JSON.parse(JSON.stringify(item));
+                
+                if (item.options && item.options.length > 0) {
+                    currentPage = 'options';
+                    render();
+                } else {
+                    addToOrder(item);
+                }
+            }
+        }
+
+        /** 옵션 선택 완료 후 주문에 추가 */
+        function completeSelection(option) {
+            if (tempSelection) {
+                tempSelection.option = option;
+                addToOrder(tempSelection);
+            }
+        }
+
+        /** 옵션 선택 취소 */
+        function cancelSelection() {
+            tempSelection = null;
+            goToMenu('main'); // 메인 메뉴로 돌아감
+        }
+
+        /** 주문 내역에 추가 */
+        function addToOrder(item) {
+            order.push(item);
+            tempSelection = null; // 임시 선택 초기화
+            // 추가 후 다시 메뉴 화면 유지 (단, 드링크/사이드가 아닐 경우 다음 카테고리로 자동 이동하는 로직도 추가 가능)
+            if (item.category === '메인') {
+                goToMenu('side');
+            } else if (item.category === '사이드') {
+                goToMenu('drink');
+            } else {
+                goToMenu('main');
+            }
+        }
+
+        /** 주문 내역에서 항목 제거 */
+        function removeItem(index) {
+            if (index >= 0 && index < order.length) {
+                order.splice(index, 1);
+                renderReviewScreen();
+                renderFooter();
+            }
+        }
+
+        /** 주문 확인 화면으로 이동 */
+        function goToReview() {
+            currentPage = 'review';
+            render();
+        }
+
+        /** 결제 화면으로 이동 */
+        function goToPayment() {
+            if (order.length === 0) return;
+            currentPage = 'payment';
+            render();
+        }
+
+        /** 결제 시뮬레이션 */
+        function simulatePayment(method) {
+            alertMessage(`[${method === 'card' ? '카드' : '현금'}] 결제 시도 중...`, 'blue');
+
+            setTimeout(() => {
+                currentPage = 'complete';
+                render();
+            }, 1500);
+        }
+
+        /** 앱 초기화 (처음으로 돌아가기) */
+        function resetApp() {
+            currentPage = 'start';
+            order = [];
+            tempSelection = null;
+            render();
+        }
+
+        /** 커스텀 알림 메시지 (alert() 대신 사용) */
+        function alertMessage(message, color = 'red') {
+            const toastId = 'kiosk-toast';
+            let toast = document.getElementById(toastId);
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = toastId;
+                toast.className = 'fixed top-4 left-1/2 -translate-x-1/2 p-4 rounded-xl text-white font-bold text-2xl shadow-xl z-50 transition-all duration-300';
+                document.body.appendChild(toast);
+            }
+
+            const bgColor = color === 'red' ? 'bg-red-500' : 'bg-blue-500';
+            toast.className = `fixed top-4 left-1/2 -translate-x-1/2 p-4 rounded-xl text-white font-bold text-2xl shadow-xl z-50 transition-all duration-300 ${bgColor}`;
+            toast.textContent = message;
+            toast.style.opacity = '1';
+            
+            setTimeout(() => {
+                toast.style.opacity = '0';
+            }, 2000);
+        }
+
+
+        // 앱 시작
+        document.addEventListener('DOMContentLoaded', () => {
+            render();
+        });
+
+    </script>
+</body>
+</html>
